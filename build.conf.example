@@ -1,0 +1,35 @@
+# Пример конфигурации для ./build.sh.
+#   cp build.conf.example build.conf && $EDITOR build.conf
+# build.conf в .gitignore — туда можно класть локальные пути без риска для git.
+# Переменные окружения имеют приоритет, если заданы до запуска build.sh.
+
+# Сборочный контейнер и docker volume'ы
+# KK_DOCKER_IMAGE=kk-build
+# KK_AOSP_VOLUME=aosp-kk
+# KK_CCACHE_VOLUME=ccache-kk
+
+# Деревья
+# KK_AOSP_BRANCH=android-4.4.4_r2
+# KK_AOSP_MANIFEST=https://android.googlesource.com/platform/manifest
+# KK_PATCHROM_BRANCH=kitkat
+# KK_PATCHROM_MANIFEST=https://github.com/MiCode/patchrom.git
+
+# Android NDK: каталог с aarch64-linux-android24-clang.
+# Если не задан, build.sh ищет его в ANDROID_NDK_HOME / ANDROID_HOME/ndk/*
+# / ~/Android/Sdk/ndk/* / /opt/android-ndk*, либо --install-ndk.
+# KK_NDK_DIR=$HOME/Android/Sdk/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin
+
+# Стоковое ядро (распакованный boot.img), см. BLOBS.md
+# KK_KERNEL=$HOME/miui4-mi9t/stock/boot/kernel
+# KK_IMG=kk-davinci.img
+
+# Дополнение к cmdline ядра. После разведки (out/probe/lpdump.txt) сюда можно
+# положить смещение свободного хвоста super, например:
+# KK_CMDLINE="kk.sys.start=12000000 kk.sys.len=1572864 kk.super.sectors=12582912"
+# KK_CMDLINE="kk.system=ramdisk kk.stage=2 printk.devkmsg=on"
+
+# Число потоков для repo sync и make
+# KK_JOBS=8
+
+# Конкретный adb-устройство (если подключено несколько)
+# KK_ADB_SERIAL=0123456789ABCDEF

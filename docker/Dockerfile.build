@@ -1,17 +1,18 @@
 # amd64 Trusty container for building AOSP 4.4.4 (needs OpenJDK 6, 32-bit libs).
 #   docker build -t kk-build -f docker/Dockerfile.build docker/
-#   ./kk.sh 'make -j$(nproc) systemimage'
+#   ./build.sh            # всё одним скриптом (включая repo init/sync)
+#   ./kk.sh 'make -j$(nproc) systemimage bootimage'
 #
-# AOSP lives in the "aosp-kk" docker volume (/srv/aosp); create it with
-#   docker volume create aosp-kk && docker volume create ccache-kk
-# and initialise once with
-#   docker run --rm -v aosp-kk:/srv/aosp kk-build \
-#     bash -c 'cd /srv/aosp && repo init -u https://android.googlesource.com/platform/manifest -b android-4.4.4_r2 && repo sync -c -j8'
+# AOSP lives in the "aosp-kk" docker volume (/srv/aosp); ./build.sh creates
+# the volumes, downloads the trees and applies the patches automatically.
 FROM --platform=linux/amd64 ubuntu:14.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
       openjdk-6-jdk git-core gnupg flex bison gperf build-essential zip curl zlib1g-dev \
       libc6-dev-i386 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z1-dev lib32stdc++6 \
       libgl1-mesa-dev libxml2-utils xsltproc unzip python python3 bc ccache rsync file \
  && rm -rf /var/lib/apt/lists/*
+# repo launcher (used by build.sh for AOSP and MiCode patchrom manifests).
+RUN curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo \
+      -o /usr/local/bin/repo && chmod +x /usr/local/bin/repo
 ENV USE_CCACHE=1 CCACHE_DIR=/srv/ccache LC_ALL=C
 WORKDIR /srv/aosp

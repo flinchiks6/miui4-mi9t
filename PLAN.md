@@ -90,15 +90,18 @@ read-only `dm-linear` устройства (в KitKat нет `dmsetup`).
 
 ### P0 — Разведка и каркас ✅
 Скриншот → цель; diting как референс; разведка davinci; выбор архитектуры;
-документы, device tree, shim-ы, паспорт патчей, сборщик boot.img, probe.
+документы, device tree, shim-ы, паспорт патчей, сборщик boot.img, probe,
+**единый оркестратор `build.sh`** (стадии `check probe env aosp native boot miui
+package`, `--dry-run`, `--only`, `--from`, `--skip`, `--status`, `build.conf`).
 
 ### P1 — Сборочная среда и AOSP 4.4.4 ⬜
 `docker/Dockerfile.build` (Ubuntu 14.04 amd64, OpenJDK 6, 32-битные libs),
 `repo init -u https://android.googlesource.com/platform/manifest -b android-4.4.4_r2`,
 `kk.sh` синхронизирует `device/xiaomi/davinci/` и применяет патчи (идентификатор
 проекта в первой строке `# project: ...`), `lunch full_davinci-eng`,
-`make systemimage`. Результат: 32-битный `/system` + `/root` в
-`out/target/product/davinci/`.
+`make systemimage bootimage` (`bootimage` нужен, чтобы появился `root/`).
+Всё это делает `./build.sh` стадиями `env` + `aosp`. Результат: 32-битный
+`/system` + `/root` в `/srv/aosp/out/target/product/davinci/` (docker volume).
 
 ### P2 — Первый boot (без экрана) ⬜
 `tools/build-native.sh` (NDK, static arm64), `tools/mkboot.sh` (header v1,
@@ -120,8 +123,10 @@ read-only `dm-linear` устройства (в KitKat нет `dmsetup`).
 а не `Android PixelFlinger`.
 
 ### P5 — MIUI V5 через patchrom ⬜
-`repo init -u https://github.com/MiCode/patchrom.git -b kitkat` (или `miui-7`,
-manifest `android-4.4.4.xml`), `stockrom.zip` из `tools/mksystem.sh`,
+`repo init -u https://github.com/MiCode/patchrom.git -b kitkat` (ветка `kitkat`,
+`default.xml`: `patchrom_build`, `patchrom_android`, `patchrom_miui`,
+`patchrom_tools`), `. build/envsetup.sh`, `make workspace` → `make firstpatch`
+→ `make fullota`, `stockrom.zip` из `tools/mksystem.sh`,
 config в `patchrom/davinci/makefile` (плотность `XXHDPI`, список оставляемых
 AOSP-приложений и удаляемых китайских MIUI-сервисов), 3-way smali merge,
 resource-id remap, `customize_zip.sh`, подпись. Критерий: первый экран
@@ -150,4 +155,6 @@ HAL в chroot + FIFO-мост), сенсоры/автояркость, вибр�
    cmdline, модули, firmware, getprop).
 2. Стоковая прошивка той же версии, что стоит на телефоне (для блобов и kernel).
 3. Полный бэкап разделов **вне** этого репозитория.
-4. Терпение: P1–P5 — это недели сборок и перезагрузок, а не один скрипт.
+4. Терпение: один скрипт запускает сборку, но P1–P5 — это недели сборок,
+   rejected-ханков patchrom и перезагрузок. `firstpatch` при конфликтах
+   останавливается с просьбой разрешить `*.rej` вручную.

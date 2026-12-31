@@ -25,3 +25,5 @@ probe/
 *.lz4
 __pycache__/
 *.pyc
+build.conf
+.cache/

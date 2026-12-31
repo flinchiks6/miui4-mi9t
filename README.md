@@ -26,6 +26,7 @@
 | [device/xiaomi/davinci/](device/xiaomi/davinci/) | device tree для AOSP 4.4.4 + arm64 `/init` shim и нативные скрипты |
 | [tools/](tools/) | сборка boot.img, cpio, probe устройства, сборка shim-ов |
 | [docker/](docker/) | контейнер Ubuntu 14.04 + OpenJDK 6 для сборки KitKat |
+| [**build.sh**](build.sh) | **вся сборка одним вызовом**: 8 стадий, `build.conf.example` |
 | [kk.sh](kk.sh) | запуск команд в сборочном контейнере |
 
 ## Идея в двух словах
@@ -57,24 +58,40 @@ boot.img (v1, стоковый Image.gz-dtb + наш ramdisk, fastboot boot)
 - Проект не связан с авторами порта с 4PDA и с Xiaomi; MIUI V5 — проприетарная
   прошивка, распространять её можно только по правилам MiCode patchrom.
 
-## Быстрый старт (для разработки)
+## Вся сборка одним скриптом
 
 ```bash
-# 1. Снять разведку со своего Mi 9T (ничего не пишет)
-./tools/probe-device.sh                  # adb, сохраняет в out/probe/
-cat out/probe/partitions.txt
-
-# 2. Собрать AOSP 4.4.4 (Ubuntu 14.04 + JDK 6 в контейнере)
-docker build -t kk-build -f docker/Dockerfile.build docker/
-./kk.sh 'make -j$(nproc) systemimage'
-
-# 3. Собрать arm64 shim-ы (NDK, путь через NDK_DIR)
-NDK_DIR=/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin ./tools/build-native.sh
-
-# 4. Собрать boot.img и загрузить БЕЗ прошивки
-./tools/mkboot.sh
-fastboot boot out/boot/kk-davinci.img
+cp build.conf.example build.conf        # опционально: NDK, ядро, cmdline
+./build.sh --dry-run                    # посмотреть план без выполнения
+./build.sh                              # вся цепочка
+./build.sh --status                     # что уже собрано
 ```
+
+`build.sh` сам: проверит окружение → снимет read-only разведку с телефона (если
+он подключён) → соберёт docker-образ `kk-build` (Ubuntu 14.04 + JDK 6 + `repo`)
+→ `repo init/sync` AOSP 4.4.4 → применит 18 патчей → `make systemimage bootimage`
+→ соберёт arm64 shim-ы NDK → вытащит `root`/`system` из docker volume →
+соберёт `out/boot/kk-davinci.img` → прогонит MiCode patchrom (`stockrom.zip` →
+`firstpatch` → `fullota`) → напишет `out/BUILD-REPORT.md` с SHA256.
+
+```bash
+./build.sh --only boot                  # одна стадия
+./build.sh --from native               # с нужной стадии до конца
+./build.sh --skip miui -j 16           # пропустить MIUI, 16 потоков
+./build.sh --install-ndk               # скачать NDK, если его нет
+./build.sh --boot                      # в конце fastboot boot (НЕ flash!)
+```
+
+Стадии: `check probe env aosp native boot miui package`. Переменные окружения
+или `build.conf` (см. [build.conf.example](build.conf.example)) задают
+`KK_NDK_DIR`, `KK_KERNEL`, `KK_CMDLINE` (например `kk.sys.start=...`),
+`KK_JOBS`, ветки AOSP/patchrom. Если телефон не подключён, `probe` просто
+пропускается; если нет стокового ядра или NDK — скрипт честно скажет, что
+положить и куда (см. [BLOBS.md](BLOBS.md)).
+
+Для отладки отдельных шагов остаются и прямые вызовы:
+`./tools/probe-device.sh`, `./kk.sh 'make -j8 systemimage bootimage'`,
+`./tools/build-native.sh`, `./tools/mkboot.sh`. Но обычно достаточно `./build.sh`.
 
 Подробности и зависимости — в [PLAN.md](PLAN.md) и [STATUS.md](STATUS.md).
 

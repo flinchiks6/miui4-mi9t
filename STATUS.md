@@ -19,6 +19,10 @@
       AOSP 4.4.4, arm64 `/init` shim, MIUI V5 через MiCode patchrom `kitkat`.
 - [x] Каркас репозитория: документация, device tree, shim-ы, сборщик boot.img,
       probe-скрипт, Dockerfile, `kk.sh`, патчи с паспортом применимости.
+- [x] **Единый `build.sh`**: все 8 стадий сборки одним вызовом, `build.conf`,
+      `--dry-run`/`--only`/`--from`/`--skip`/`--status`, `--install-ndk`, `--boot`
+      (только `fastboot boot`, без прошивки), отчёт с SHA256. CI гоняет
+      `./build.sh --dry-run`.
 
 ## Что НЕ сделано (честно)
 
@@ -33,7 +37,10 @@
 
 ## Следующие шаги (порядок важен)
 
-1. `./tools/probe-device.sh` на Mi 9T → `out/probe/`: точная карта разделов,
+1. `cp build.conf.example build.conf`, указать `KK_NDK_DIR` (или
+   `./build.sh --install-ndk`) и положить стоковое ядро в `stock/boot/kernel`.
+   Затем `./build.sh --dry-run` и `./build.sh`.
+   Разведка (`./tools/probe-device.sh`, стадия `probe`) на Mi 9T → `out/probe/`: точная карта разделов,
    `lpdump`/LP-метаданные `super`, `/proc/cmdline`, список модулей, firmware, getprop.
    **Это первый шаг, который требует телефон.**
 2. Записать измеренные значения в `device/xiaomi/davinci/shim/davinci_board.h`

@@ -2,12 +2,15 @@
 # Run a command in the KitKat build container with the davinci device tree
 # synced in and the AOSP patches applied once. Usage:
 #   ./kk.sh 'make -j12 systemimage'
-set -e
+set -eo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+IMAGE="${KK_DOCKER_IMAGE:-kk-build}"
+AOSP_VOLUME="${KK_AOSP_VOLUME:-aosp-kk}"
+CCACHE_VOLUME="${KK_CCACHE_VOLUME:-ccache-kk}"
 exec docker run --rm ${KK_NAME:+--name "$KK_NAME"} \
-    -v aosp-kk:/srv/aosp -v ccache-kk:/srv/ccache -v "$HERE":/w \
-    kk-build bash -c "
-set -e
+    -v "$AOSP_VOLUME":/srv/aosp -v "$CCACHE_VOLUME":/srv/ccache -v "$HERE":/w \
+    "$IMAGE" bash -c "
+set -eo pipefail
 mkdir -p /srv/aosp/device/xiaomi
 rsync -a --delete /w/device/xiaomi/davinci/ /srv/aosp/device/xiaomi/davinci/
 cd /srv/aosp

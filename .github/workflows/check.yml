@@ -9,9 +9,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Shell syntax
         run: |
-          for f in kk.sh tools/*.sh device/xiaomi/davinci/native/*.sh patchrom/davinci/*.sh; do
+          for f in build.sh kk.sh tools/*.sh device/xiaomi/davinci/native/*.sh patchrom/davinci/*.sh; do
             bash -n "$f" || exit 1
           done
+      - name: Single-script build plan (dry run)
+        run: ./build.sh --dry-run
       - name: Python syntax
         run: python3 -m py_compile tools/*.py tools/gki/*.py
       - name: C syntax (host-side check of the shims)
