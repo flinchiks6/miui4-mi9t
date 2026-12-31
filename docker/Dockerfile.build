@@ -29,18 +29,34 @@ ARG KK_TRUSTY_ESM_MIRROR=https://esm.ubuntu.com/ubuntu
 #     with the security-fixed versions of main packages (glibc, apt, ...).
 # The base image's own sources.list changed in 2026, so overwrite it completely
 # instead of `sed`-patching it; HTTPS + Retries=0 follow apt CVE-2026-109518.
+# One ARG for the package list so the install step and its failure diagnostics
+# always ask apt for exactly the same set of packages.
+ARG KK_APT_PKGS="openjdk-6-jdk git-core gnupg flex bison gperf build-essential zip curl zlib1g-dev libc6-dev-i386 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z1-dev lib32stdc++6 libgl1-mesa-dev libxml2-utils xsltproc unzip python python3 bc ccache rsync file ca-certificates apt-transport-https"
+
+# Separate layers: on failure BuildKit points at the exact failing step
+# (update vs install) instead of dumping the whole 20-line `&&` chain.
 RUN printf 'deb %s trusty main restricted universe multiverse\n' \
       "$KK_TRUSTY_GA_MIRROR" > /etc/apt/sources.list \
  && printf 'deb %s trusty-infra-security main\ndeb %s trusty-infra-updates main\n' \
       "$KK_TRUSTY_ESM_MIRROR" "$KK_TRUSTY_ESM_MIRROR" >> /etc/apt/sources.list \
  && rm -f /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources \
- && apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=0 update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      openjdk-6-jdk git-core gnupg flex bison gperf build-essential zip curl zlib1g-dev \
-      libc6-dev-i386 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z1-dev lib32stdc++6 \
-      libgl1-mesa-dev libxml2-utils xsltproc unzip python python3 bc ccache rsync file \
-      ca-certificates apt-transport-https \
- && javac -version 2>&1 | grep -q '1\.6' \
+ && rm -rf /var/lib/apt/lists/* \
+ && echo "--- /etc/apt/sources.list ---" && cat /etc/apt/sources.list
+
+RUN apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=0 update \
+ || { echo "=== apt-get update failed, sources above ==="; \
+      echo "apt version: $(apt-get --version | head -1)"; \
+      apt-config dump | grep -E 'Dir::Etc::SourceList|Acquire::' || true; \
+      exit 1; }
+
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $KK_APT_PKGS \
+ || { echo "=== apt-get install failed; dependency diagnostics ==="; \
+      apt-cache policy openjdk-6-jdk ca-certificates ca-certificates-java libc6; \
+      echo "--- apt-get -s install (simulation) ---"; \
+      DEBIAN_FRONTEND=noninteractive apt-get -s install -y --no-install-recommends $KK_APT_PKGS; \
+      exit 1; }
+
+RUN javac -version 2>&1 | grep -q '1\.6' \
  && echo "JDK: $(javac -version 2>&1)" \
  && rm -rf /var/lib/apt/lists/*
 

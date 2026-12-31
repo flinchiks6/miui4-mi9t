@@ -380,7 +380,7 @@ stage_env() {
     if [ -n "$KK_DOCKER_BUILD_ARGS" ]; then
         read -r -a docker_build_args <<< "$KK_DOCKER_BUILD_ARGS"
     fi
-    if ! run docker build "${docker_build_args[@]}" -t "$KK_DOCKER_IMAGE" \
+    if ! run docker build --progress=plain "${docker_build_args[@]}" -t "$KK_DOCKER_IMAGE" \
             -f "$HERE/docker/Dockerfile.build" "$HERE/docker"; then
         die "не собрался образ $KK_DOCKER_IMAGE; частая причина — 404 у apt-зеркал Trusty (проверьте Dockerfile.build и docs/HOST-REQUIREMENTS.md)"
     fi

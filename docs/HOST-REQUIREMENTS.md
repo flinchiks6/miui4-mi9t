@@ -31,7 +31,13 @@ for u in https://archive.ubuntu.com/ubuntu/dists/trusty/Release \
 done
 ```
 
-`build.sh` на стадии `env` делает такую же проверку сам и предупреждает заранее.
+`build.sh` на стадии `env` делает такую же проверку сам и предупреждает заранее,
+а `docker build` идёт с `--progress=plain`, чтобы были видны все строки apt.
+Слои в `Dockerfile.build` разделены: при падении сразу видно, упал ли
+`apt-get update` или `apt-get install`; во втором случае автоматически
+печатаются `apt-cache policy` и `apt-get -s install` с точным конфликтом
+зависимостей. Если снова `exit code: 100`, пришлите строки с `E:`/`W:` —
+код 100 сам по себе означает только «apt завершился неудачно».
 Если видите `Ign ... Release` + `404 ... binary-amd64/Packages` для
 `old-releases.ubuntu.com` — это старый Dockerfile: обновите репозиторий
 (`git pull`) и пересоберите образ (`./build.sh --only env`). `pacman`/хост тут
