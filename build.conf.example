@@ -1,4 +1,4 @@
-# Пример конфигурации для ./build.sh.
+# Пример конфигурации для ./build.sh (Ubuntu 24.04 и CachyOS/Arch одинаково).
 #   cp build.conf.example build.conf && $EDITOR build.conf
 # build.conf в .gitignore — туда можно класть локальные пути без риска для git.
 # Переменные окружения имеют приоритет, если заданы до запуска build.sh.
@@ -14,6 +14,7 @@
 # KK_CCACHE_VOLUME=ccache-kk
 # Лимит ccache (важно при 95 ГБ диска; по умолчанию 10G)
 # KK_CCACHE_SIZE=5G
+# На CachyOS с btrfs ./setup-cachyos.sh снимает CoW с этих каталогов.
 
 # Деревья
 # KK_AOSP_BRANCH=android-4.4.4_r2

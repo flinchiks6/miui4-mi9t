@@ -20,8 +20,9 @@
 #   package — отчёт, контрольные суммы, опционально fastboot boot
 #
 # Настройки: переменные окружения или файл ./build.conf (см. build.conf.example).
-# Хост: Ubuntu 24.04 (Python 3.12) — repo работает на хосте; внутри контейнера
-# Ubuntu 14.04 + JDK 6 только компилирует. Требования: docs/HOST-REQUIREMENTS.md.
+# Хост: Ubuntu 24.04 (docs/HOST-REQUIREMENTS.md) или CachyOS/Arch
+# (./setup-cachyos.sh, docs/CACHYOS.md) — repo работает на хосте; внутри
+# контейнера Ubuntu 14.04 + JDK 6 только компилирует.
 # Скрипт НЕ прошивает разделы и НЕ трогает EFS/persist/super/userdata.
 set -euo pipefail
 
@@ -59,6 +60,28 @@ FROM=""; ONLY=""; SKIPS=""
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}' "$0"; }
 
+# Семейство хоста: только для подсказок по пакетам (сама сборка одинакова).
+HOST_ID=""; HOST_LIKE=""; HOST_PRETTY="?"
+if [ -f /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    HOST_ID="${ID:-}"; HOST_LIKE="${ID_LIKE:-}"; HOST_PRETTY="${PRETTY_NAME:-?}"
+fi
+host_family() {
+    case " $HOST_ID $HOST_LIKE " in
+        *" cachyos "*|*" arch "*|*" archlinux "*) echo arch ;;
+        *" debian "*|*" ubuntu "*) echo debian ;;
+        *) echo other ;;
+    esac
+}
+pkg_hint() {
+    case "$(host_family)" in
+        arch)   echo "sudo pacman -S repo (или ./setup-cachyos.sh)" ;;
+        debian) echo "sudo apt install repo" ;;
+        *)      echo "поставьте repo из своего пакетного менеджера" ;;
+    esac
+}
+
 die() { echo "ОШИБКА: $*" >&2; exit 1; }
 note() { printf '\033[1;36m[%s]\033[0m %s\n' "$CURRENT_STAGE" "$*"; }
 warn() { printf '\033[1;33mПРЕДУПРЕЖДЕНИЕ:\033[0m %s\n' "$*" >&2; }
@@ -88,7 +111,7 @@ ensure_repo() {
     local p="$HERE/.cache/bin/repo"
     if [ -x "$p" ]; then REPO_BIN="$p"; return 0; fi
     if [ "$DRY" = 1 ]; then REPO_BIN="repo"; return 0; fi
-    note "установка repo launcher в .cache/bin (или sudo apt install repo)"
+    note "установка repo launcher в .cache/bin (или $(pkg_hint))"
     run mkdir -p "$HERE/.cache/bin"
     run curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$p"
     run chmod +x "$p"
@@ -220,7 +243,12 @@ stage_check() {
         else die "не хватает утилит: ${missing[*]}"; fi
     fi
     if [ "$DRY" = 0 ]; then
-        docker info >/dev/null 2>&1 || die "docker daemon не запущен (или нет прав): docker info"
+        if ! docker info >/dev/null 2>&1; then
+            if [ "$(host_family)" = "arch" ]; then
+                die "docker daemon не запущен: sudo systemctl enable --now docker.service, ./setup-cachyos.sh, затем перелогиньтесь"
+            fi
+            die "docker daemon не запущен (или нет прав): docker info"
+        fi
     fi
     local os="?"; [ -f /etc/os-release ] && os="$(. /etc/os-release; echo "$PRETTY_NAME")"
     echo "    хост: $os ($(uname -srm)), потоков: $JOBS, образ: $KK_DOCKER_IMAGE"
@@ -231,7 +259,11 @@ stage_check() {
     if [ -r /proc/meminfo ]; then
         ram_g=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 ))
     fi
-    echo "    диск (свободно): ${free_g:-?} ГБ · ОЗУ: ${ram_g:-?} ГБ"
+    local fs="?"; fs="$(stat -f -c %T "$HERE" 2>/dev/null || echo '?')"
+    echo "    диск (свободно): ${free_g:-?} ГБ · ОЗУ: ${ram_g:-?} ГБ · ФС: $fs"
+    if [ "$fs" = "btrfs" ]; then
+        echo "      btrfs: ./setup-cachyos.sh отключит CoW на .cache/aosp и .cache/ccache"
+    fi
     if [ "${free_g:-999}" -lt 90 ] && [ "$DRY" = 0 ]; then
         warn "мало места: для полного цикла желательно >= 120 ГБ (см. docs/HOST-REQUIREMENTS.md)"
     fi
@@ -240,7 +272,7 @@ stage_check() {
     fi
     if [ "$DRY" = 0 ] && ! command -v repo >/dev/null 2>&1 && \
        [ ! -x "$HERE/.cache/bin/repo" ]; then
-        warn "repo не установлен: sudo apt install repo (или ensure_repo скачает launcher)"
+        warn "repo не установлен: $(pkg_hint), либо build.sh скачает launcher в .cache/bin"
     fi
     # НУЖНО с телефона (см. BLOBS.md). Для dry-run и CI это не ошибка.
     if [ ! -f "$KK_KERNEL" ]; then

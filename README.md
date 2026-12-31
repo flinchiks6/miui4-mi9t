@@ -28,6 +28,7 @@
 | [docker/](docker/) | контейнер Ubuntu 14.04 + OpenJDK 6 для сборки KitKat |
 | [**build.sh**](build.sh) | **вся сборка одним вызовом**: 8 стадий, `build.conf.example` |
 | [docs/HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md) | Ubuntu 24.04, сколько места и ОЗУ, что нужно поставить |
+| [docs/CACHYOS.md](docs/CACHYOS.md), [setup-cachyos.sh](setup-cachyos.sh) | подготовка CachyOS / Arch: pacman, docker.service, btrfs CoW |
 | [kk.sh](kk.sh) | запуск команд в сборочном контейнере |
 
 ## Идея в двух словах
@@ -67,6 +68,10 @@ cp build.conf.example build.conf        # опционально: NDK, ядро,
 ./build.sh                              # вся цепочка
 ./build.sh --status                     # что уже собрано
 ```
+
+**Хост: Ubuntu 24.04 и CachyOS/Arch.** На CachyOS сначала `./setup-cachyos.sh`
+(пакеты, `docker.service`, снятие CoW на btrfs), дальше тот же `./build.sh`;
+подробности в [CACHYOS.md](docs/CACHYOS.md).
 
 **Ubuntu 24.04 подходит**: `repo` работает на хосте (Python 3.12), а контейнер
 `kk-build` (Ubuntu 14.04 + JDK 6) только компилирует; EOL-репозитории Trusty
