@@ -101,6 +101,20 @@ docker info
 | NDK | `./build.sh --install-ndk` качает тот же `android-ndk-r25c-linux.zip` с dl.google.com. Либо AUR `android-ndk` + `KK_NDK_DIR=<путь>/toolchains/llvm/prebuilt/linux-x86_64/bin` в `build.conf` |
 | arm64-хост (rare) | `--platform=linux/amd64` потребует `docker-buildx` и binfmt/qemu: `docker run --privileged --rm tonistiigi/binfmt --install amd64` |
 
+## Если `[env]` падает на `apt-get update`
+
+Ошибка вида `Ign http://old-releases.ubuntu.com trusty Release` + куча
+`404 ... binary-amd64/Packages` — не проблема CachyOS и не повод делать
+`pacman -Syu`: apt работает внутри контейнера `kk-build` (Ubuntu 14.04).
+С декабря 2026 `old-releases.ubuntu.com` больше не содержит `dists/trusty*`
+(14.04 ещё на Ubuntu Pro Legacy Support), поэтому `Dockerfile.build` теперь
+перезаписывает `sources.list` на замороженный GA-релиз `trusty` с
+`archive.ubuntu.com` (там же `universe` с `openjdk-6-jdk`) и публичные ESM
+карманы `trusty-infra-security` / `trusty-infra-updates` с `esm.ubuntu.com`.
+`./build.sh --only env` после `git pull` пересоберёт образ; проверить зеркала
+можно `curl -fsS -o /dev/null <URL>/Release` (список в
+[HOST-REQUIREMENTS.md](HOST-REQUIREMENTS.md), CI проверяет их на каждом пуше).
+
 ## После настройки
 
 Стадии и флаги идентичны Ubuntu: `./build.sh --only boot`, `--from native`,

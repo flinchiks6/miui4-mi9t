@@ -3,24 +3,45 @@
 #   ./build.sh            # всё одним скриптом
 #   ./kk.sh 'make -j$(nproc) systemimage bootimage'
 #
-# Host can be Ubuntu 24.04: only compilation happens here (kernel is the
-# host's, userspace is Trusty). `repo` runs on the HOST instead: the current
+# Host can be Ubuntu 24.04 or CachyOS: only compilation happens here (kernel is
+# the host's, userspace is Trusty). `repo` runs on the HOST instead: the current
 # repo launcher needs Python >= 3.6, while Trusty ships Python 3.4.
 # The AOSP tree is a bind mount at /srv/aosp (see KK_AOSP_DIR in build.sh).
-FROM --platform=linux/amd64 ubuntu:14.04
+#
+# BuildKit does not like a literal constant in `FROM --platform`, so the
+# platform is an ARG (same default, no FromPlatformFlagConstDisallowed warning).
+ARG KK_BUILD_PLATFORM=linux/amd64
+FROM --platform=$KK_BUILD_PLATFORM ubuntu:14.04
 
-# Trusty is EOL: archive.ubuntu.com no longer serves it, and the Release files
-# have an expired Valid-Until. Use old-releases and disable that check.
-RUN sed -i \
-      -e 's|http://archive.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
-      -e 's|http://security.ubuntu.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' \
-      /etc/apt/sources.list \
- && apt-get -o Acquire::Check-Valid-Until=false update \
+# Override with `docker build --build-arg ...` (or KK_DOCKER_BUILD_ARGS in
+# build.sh/build.conf) if one of the mirrors disappears again.
+ARG KK_TRUSTY_GA_MIRROR=https://archive.ubuntu.com/ubuntu/
+ARG KK_TRUSTY_ESM_MIRROR=https://esm.ubuntu.com/ubuntu
+
+# Trusty apt sources as of December 2026 (verified in CI, see check.yml):
+#   * old-releases.ubuntu.com NO LONGER has dists/trusty*: 14.04 is under
+#     Ubuntu Pro Legacy Support until 2029, so it was removed from old-releases.
+#     Keeping the old sed -> `Ign ... Release` + 404 on every Packages index.
+#   * archive.ubuntu.com still serves the frozen 14.04 GA release and its pool,
+#     including `universe` where openjdk-6-jdk (JDK 6) lives.
+#   * esm.ubuntu.com/ubuntu has the PUBLIC ESM infra pockets
+#     trusty-infra-security / trusty-infra-updates (component `main` only),
+#     with the security-fixed versions of main packages (glibc, apt, ...).
+# The base image's own sources.list changed in 2026, so overwrite it completely
+# instead of `sed`-patching it; HTTPS + Retries=0 follow apt CVE-2026-109518.
+RUN printf 'deb %s trusty main restricted universe multiverse\n' \
+      "$KK_TRUSTY_GA_MIRROR" > /etc/apt/sources.list \
+ && printf 'deb %s trusty-infra-security main\ndeb %s trusty-infra-updates main\n' \
+      "$KK_TRUSTY_ESM_MIRROR" "$KK_TRUSTY_ESM_MIRROR" >> /etc/apt/sources.list \
+ && rm -f /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources \
+ && apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=0 update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y \
       openjdk-6-jdk git-core gnupg flex bison gperf build-essential zip curl zlib1g-dev \
       libc6-dev-i386 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z1-dev lib32stdc++6 \
       libgl1-mesa-dev libxml2-utils xsltproc unzip python python3 bc ccache rsync file \
-      ca-certificates \
+      ca-certificates apt-transport-https \
+ && javac -version 2>&1 | grep -q '1\.6' \
+ && echo "JDK: $(javac -version 2>&1)" \
  && rm -rf /var/lib/apt/lists/*
 
 # ccache size is set at runtime by kk.sh (KK_CCACHE_SIZE, default 10G),

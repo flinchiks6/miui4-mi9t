@@ -77,8 +77,9 @@ cp build.conf.example build.conf        # опционально: NDK, ядро,
 подробности в [CACHYOS.md](docs/CACHYOS.md).
 
 **Ubuntu 24.04 подходит**: `repo` работает на хосте (Python 3.12), а контейнер
-`kk-build` (Ubuntu 14.04 + JDK 6) только компилирует; EOL-репозитории Trusty
-переведены на old-releases. Места нужно ~55–80 ГБ (95 ГБ хватит впритык,
+`kk-build` (Ubuntu 14.04 + JDK 6) только компилирует; apt в образе берёт
+замороженный `trusty` с `archive.ubuntu.com` + публичные ESM-карманы
+(`old-releases` больше не хранит 14.04). Места нужно ~55–80 ГБ (95 ГБ хватит впритык,
 лучше ≥120), ОЗУ 8 ГБ на `-j4`. Подробности: [HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md).
 
 `build.sh` сам: проверит окружение (в т.ч. диск и ОЗУ) → снимет read-only

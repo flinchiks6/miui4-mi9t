@@ -34,6 +34,9 @@ CURRENT_STAGE="(init)"
 
 # ---- настройки по умолчанию -------------------------------------------------
 KK_DOCKER_IMAGE="${KK_DOCKER_IMAGE:-kk-build}"
+# Доп. аргументы docker build, например
+#   KK_DOCKER_BUILD_ARGS="--build-arg KK_TRUSTY_GA_MIRROR=https://mirror.example/ubuntu/"
+KK_DOCKER_BUILD_ARGS="${KK_DOCKER_BUILD_ARGS:-}"
 # Bind-mount'ы на хосте (по умолчанию): repo запускается хостом, где есть
 # Python 3.6+ (Ubuntu 24.04), а контейнер только компилирует.
 # Пустая строка в KK_AOSP_DIR / KK_CCACHE_DIR => старый режим docker volume.
@@ -355,10 +358,32 @@ stage_probe() {
     }
 }
 
+# apt-источники Trusty живут на трёх зеркалах (archive.ubuntu.com GA +
+# публичные ESM-infra карманы). Проверяем их ДО docker build, чтобы 404 внутри
+# образа не выглядел загадкой; это только предупреждение, сборка продолжается.
+KK_APT_RELEASES=(
+    https://archive.ubuntu.com/ubuntu/dists/trusty/Release
+    https://esm.ubuntu.com/ubuntu/dists/trusty-infra-security/Release
+    https://esm.ubuntu.com/ubuntu/dists/trusty-infra-updates/Release
+)
+
 stage_env() {
     CURRENT_STAGE=env
     note "docker-образ и каталоги деревьев"
-    run docker build -t "$KK_DOCKER_IMAGE" -f "$HERE/docker/Dockerfile.build" "$HERE/docker"
+    if [ "$DRY" = 0 ] && command -v curl >/dev/null 2>&1; then
+        for u in "${KK_APT_RELEASES[@]}"; do
+            curl -fsS --max-time 8 -o /dev/null "$u" 2>/dev/null || \
+                warn "apt-источник Trusty недоступен: $u (см. docs/HOST-REQUIREMENTS.md)"
+        done
+    fi
+    local -a docker_build_args=()
+    if [ -n "$KK_DOCKER_BUILD_ARGS" ]; then
+        read -r -a docker_build_args <<< "$KK_DOCKER_BUILD_ARGS"
+    fi
+    if ! run docker build "${docker_build_args[@]}" -t "$KK_DOCKER_IMAGE" \
+            -f "$HERE/docker/Dockerfile.build" "$HERE/docker"; then
+        die "не собрался образ $KK_DOCKER_IMAGE; частая причина — 404 у apt-зеркал Trusty (проверьте Dockerfile.build и docs/HOST-REQUIREMENTS.md)"
+    fi
     if [ -n "$KK_AOSP_DIR" ]; then run mkdir -p "$KK_AOSP_DIR"
     else run docker volume create "$KK_AOSP_VOLUME"; fi
     if [ -n "$KK_CCACHE_DIR" ]; then run mkdir -p "$KK_CCACHE_DIR"

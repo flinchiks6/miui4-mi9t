@@ -14,6 +14,20 @@ jobs:
           done
       - name: CachyOS bootstrap check (no changes on Ubuntu runner)
         run: ./setup-cachyos.sh --check
+      - name: Trusty apt sources still alive
+        # The kk-build image uses exactly these three Release files; catch a
+        # removed mirror (as happened to dists/trusty on old-releases) here
+        # instead of inside a 12-second docker build on the user's machine.
+        run: |
+          for u in \
+            https://archive.ubuntu.com/ubuntu/dists/trusty/Release \
+            https://esm.ubuntu.com/ubuntu/dists/trusty-infra-security/Release \
+            https://esm.ubuntu.com/ubuntu/dists/trusty-infra-updates/Release ; do
+            grep -qF "${u%%/dists/*}" docker/Dockerfile.build \
+              || { echo "::error::Dockerfile.build no longer uses $u"; exit 1; }
+            curl -fsS --retry 2 --max-time 20 -o /dev/null "$u" \
+              || { echo "::error::dead Trusty apt source: $u"; exit 1; }
+          done
       - name: Single-script build plan (dry run)
         run: ./build.sh --dry-run
       - name: Python syntax

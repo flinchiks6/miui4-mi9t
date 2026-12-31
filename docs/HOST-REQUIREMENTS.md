@@ -13,10 +13,30 @@
 | Проблема | Решение в репозитории |
 |---|---|
 | Актуальный `repo` требует Python ≥ 3.6 (проверено: `MIN_PYTHON_VERSION_HARD = (3,6)`), а в Trusty Python 3.4 | `repo init/sync` выполняется **на хосте** (у 24.04 Python 3.12); деревья AOSP и patchrom лежат в bind mount'ах `KK_AOSP_DIR`/`KK_PATCHROM_DIR`, контейнер только компилирует |
-| Trusty EOL: `archive.ubuntu.com` больше не отдаёт 14.04, `Release` просрочен | `Dockerfile.build` переключает apt на `old-releases.ubuntu.com` и ставит `-o Acquire::Check-Valid-Until=false` |
+| Trusty EOL: `old-releases.ubuntu.com` убрал `dists/trusty*` (14.04 ещё в Ubuntu Pro Legacy Support до 2029), отсюда 404 на все `Packages` | `Dockerfile.build` сам перезаписывает `sources.list`: замороженный GA-релиз `trusty` с `archive.ubuntu.com` (в `universe` лежит `openjdk-6-jdk`) + публичные ESM-карманы `trusty-infra-security`/`trusty-infra-updates` с `esm.ubuntu.com`. HTTPS, `-o Acquire::Check-Valid-Until=false -o Acquire::Retries=0` |
 | `ccache -M 50G` съел бы почти весь диск | лимит `KK_CCACHE_SIZE` (по умолчанию **10G**) задаётся из `build.conf` |
 | На 24.04 нет `python` (Python 2) | все наши скрипты на `python3`; Python 2 нужен только внутри образа (установлен) |
 | 32-битные libs хоста | не нужны: `libc6-dev-i386`, `lib32z1-dev` и т.д. внутри образа |
+
+### Если `docker build` падает на `apt-get update`
+
+Первое, что надо проверить — живы ли три зеркала из `Dockerfile.build` (CI делает
+это на каждом пуше, шаг «Trusty apt sources still alive»):
+
+```bash
+for u in https://archive.ubuntu.com/ubuntu/dists/trusty/Release \
+         https://esm.ubuntu.com/ubuntu/dists/trusty-infra-security/Release \
+         https://esm.ubuntu.com/ubuntu/dists/trusty-infra-updates/Release; do
+    curl -fsS --max-time 15 -o /dev/null "$u" || echo "МЁРТВ: $u"
+done
+```
+
+`build.sh` на стадии `env` делает такую же проверку сам и предупреждает заранее.
+Если видите `Ign ... Release` + `404 ... binary-amd64/Packages` для
+`old-releases.ubuntu.com` — это старый Dockerfile: обновите репозиторий
+(`git pull`) и пересоберите образ (`./build.sh --only env`). `pacman`/хост тут
+ни при чём: apt работает **внутри** Trusty-контейнера, обновления CachyOS не
+нужны.
 
 Установка на чистой Ubuntu 24.04:
 

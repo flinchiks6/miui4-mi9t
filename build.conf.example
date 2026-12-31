@@ -41,3 +41,7 @@
 
 # Конкретный adb-устройство (если подключено несколько)
 # KK_ADB_SERIAL=0123456789ABCDEF
+
+# Если одно из apt-зеркал Trusty перестало отвечать, можно подменить его без
+# правки Dockerfile (см. docs/HOST-REQUIREMENTS.md):
+# KK_DOCKER_BUILD_ARGS="--build-arg KK_TRUSTY_GA_MIRROR=https://mirror.example/ubuntu/"

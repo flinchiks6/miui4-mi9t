@@ -24,8 +24,9 @@
       (только `fastboot boot`, без прошивки), отчёт с SHA256. CI гоняет
       `./build.sh --dry-run`.
 - [x] Адаптация под **Ubuntu 24.04**: хостовый `repo` (Python 3.12) + bind mount'ы
-      вместо named volume, old-releases для apt в Trusty, настраиваемый лимит
-      ccache (10G), проверка диска/ОЗУ. Смета: [HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md).
+      вместо named volume, apt Trusty = archive.ubuntu.com GA + ESM-infra
+      (old-releases убрал 14.04), настраиваемый лимит ccache (10G), проверка
+      диска/ОЗУ и доступности apt-зеркал на стадии `env`/в CI. Смета: [HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md).
 - [x] **CachyOS / Arch**: `setup-cachyos.sh` (pacman, docker.service, btrfs CoW,
       adb/fastboot через `android-tools`), distro-подсказки в `build.sh`,
       [CACHYOS.md](docs/CACHYOS.md), `--check` для проверки без изменений.
