@@ -29,6 +29,8 @@
 - [x] **CachyOS / Arch**: `setup-cachyos.sh` (pacman, docker.service, btrfs CoW,
       adb/fastboot через `android-tools`), distro-подсказки в `build.sh`,
       [CACHYOS.md](docs/CACHYOS.md), `--check` для проверки без изменений.
+      По умолчанию `pacman -S --needed` без `-y`/`-u`, чтобы не обновлять 1003
+      системных пакетов; `--full-upgrade` / `--sync-db` — явные opt-in флаги.
 
 ## Что НЕ сделано (честно)
 
