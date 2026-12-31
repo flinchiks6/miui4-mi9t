@@ -27,6 +27,7 @@
 | [tools/](tools/) | сборка boot.img, cpio, probe устройства, сборка shim-ов |
 | [docker/](docker/) | контейнер Ubuntu 14.04 + OpenJDK 6 для сборки KitKat |
 | [**build.sh**](build.sh) | **вся сборка одним вызовом**: 8 стадий, `build.conf.example` |
+| [docs/HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md) | Ubuntu 24.04, сколько места и ОЗУ, что нужно поставить |
 | [kk.sh](kk.sh) | запуск команд в сборочном контейнере |
 
 ## Идея в двух словах
@@ -67,9 +68,14 @@ cp build.conf.example build.conf        # опционально: NDK, ядро,
 ./build.sh --status                     # что уже собрано
 ```
 
-`build.sh` сам: проверит окружение → снимет read-only разведку с телефона (если
-он подключён) → соберёт docker-образ `kk-build` (Ubuntu 14.04 + JDK 6 + `repo`)
-→ `repo init/sync` AOSP 4.4.4 → применит 18 патчей → `make systemimage bootimage`
+**Ubuntu 24.04 подходит**: `repo` работает на хосте (Python 3.12), а контейнер
+`kk-build` (Ubuntu 14.04 + JDK 6) только компилирует; EOL-репозитории Trusty
+переведены на old-releases. Места нужно ~55–80 ГБ (95 ГБ хватит впритык,
+лучше ≥120), ОЗУ 8 ГБ на `-j4`. Подробности: [HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md).
+
+`build.sh` сам: проверит окружение (в т.ч. диск и ОЗУ) → снимет read-only
+разведку с телефона (если он подключён) → соберёт docker-образ `kk-build`
+→ `repo init/sync` AOSP 4.4.4 на хосте → применит 18 патчей → `make systemimage bootimage`
 → соберёт arm64 shim-ы NDK → вытащит `root`/`system` из docker volume →
 соберёт `out/boot/kk-davinci.img` → прогонит MiCode patchrom (`stockrom.zip` →
 `firstpatch` → `fullota`) → напишет `out/BUILD-REPORT.md` с SHA256.
@@ -84,8 +90,8 @@ cp build.conf.example build.conf        # опционально: NDK, ядро,
 
 Стадии: `check probe env aosp native boot miui package`. Переменные окружения
 или `build.conf` (см. [build.conf.example](build.conf.example)) задают
-`KK_NDK_DIR`, `KK_KERNEL`, `KK_CMDLINE` (например `kk.sys.start=...`),
-`KK_JOBS`, ветки AOSP/patchrom. Если телефон не подключён, `probe` просто
+`KK_NDK_DIR`, `KK_KERNEL`, `KK_CMDLINE` (например `kk.sys.start=...`), `KK_JOBS`, `KK_CCACHE_SIZE`,
+`KK_AOSP_DIR`/`KK_CCACHE_DIR`, ветки AOSP/patchrom. Если телефон не подключён, `probe` просто
 пропускается; если нет стокового ядра или NDK — скрипт честно скажет, что
 положить и куда (см. [BLOBS.md](BLOBS.md)).
 

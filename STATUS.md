@@ -23,6 +23,9 @@
       `--dry-run`/`--only`/`--from`/`--skip`/`--status`, `--install-ndk`, `--boot`
       (только `fastboot boot`, без прошивки), отчёт с SHA256. CI гоняет
       `./build.sh --dry-run`.
+- [x] Адаптация под **Ubuntu 24.04**: хостовый `repo` (Python 3.12) + bind mount'ы
+      вместо named volume, old-releases для apt в Trusty, настраиваемый лимит
+      ccache (10G), проверка диска/ОЗУ. Смета: [HOST-REQUIREMENTS.md](docs/HOST-REQUIREMENTS.md).
 
 ## Что НЕ сделано (честно)
 

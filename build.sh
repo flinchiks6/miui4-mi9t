@@ -12,14 +12,16 @@
 # Стадии:
 #   check   — есть ли docker/git/python3/zip/curl, NDK, стоковое ядро
 #   probe   — read-only разведка телефона через adb (если телефон подключён)
-#   env     — docker-образ kk-build (Ubuntu 14.04 + JDK6 + repo), volume'ы
-#   aosp    — repo init/sync android-4.4.4_r2, патчи, make systemimage bootimage
+#   env     — docker-образ kk-build (Ubuntu 14.04 + JDK6), каталоги деревьев
+#   aosp    — repo init/sync android-4.4.4_r2 на ХОСТЕ, патчи, make
 #   native  — статические arm64 shim-ы (kkshim, kkdm, kkchroot, kklogd) через NDK
-#   boot    — экспорт root/system из volume, сборка out/boot/kk-davinci.img
+#   boot    — экспорт root/system из дерева, сборка out/boot/kk-davinci.img
 #   miui    — MiCode patchrom kitkat: stockrom.zip → firstpatch → fullota
 #   package — отчёт, контрольные суммы, опционально fastboot boot
 #
 # Настройки: переменные окружения или файл ./build.conf (см. build.conf.example).
+# Хост: Ubuntu 24.04 (Python 3.12) — repo работает на хосте; внутри контейнера
+# Ubuntu 14.04 + JDK 6 только компилирует. Требования: docs/HOST-REQUIREMENTS.md.
 # Скрипт НЕ прошивает разделы и НЕ трогает EFS/persist/super/userdata.
 set -euo pipefail
 
@@ -31,8 +33,15 @@ CURRENT_STAGE="(init)"
 
 # ---- настройки по умолчанию -------------------------------------------------
 KK_DOCKER_IMAGE="${KK_DOCKER_IMAGE:-kk-build}"
+# Bind-mount'ы на хосте (по умолчанию): repo запускается хостом, где есть
+# Python 3.6+ (Ubuntu 24.04), а контейнер только компилирует.
+# Пустая строка в KK_AOSP_DIR / KK_CCACHE_DIR => старый режим docker volume.
+KK_AOSP_DIR="${KK_AOSP_DIR-$HERE/.cache/aosp}"
+KK_CCACHE_DIR="${KK_CCACHE_DIR-$HERE/.cache/ccache}"
 KK_AOSP_VOLUME="${KK_AOSP_VOLUME:-aosp-kk}"
 KK_CCACHE_VOLUME="${KK_CCACHE_VOLUME:-ccache-kk}"
+KK_CCACHE_SIZE="${KK_CCACHE_SIZE:-10G}"
+KK_PATCHROM_DIR="${KK_PATCHROM_DIR:-$HERE/out/patchrom}"
 KK_AOSP_BRANCH="${KK_AOSP_BRANCH:-android-4.4.4_r2}"
 KK_PATCHROM_BRANCH="${KK_PATCHROM_BRANCH:-kitkat}"
 KK_AOSP_MANIFEST="${KK_AOSP_MANIFEST:-https://android.googlesource.com/platform/manifest}"
@@ -60,6 +69,40 @@ run() {
     "$@"
 }
 
+# То же, но в заданном каталоге (для repo init/sync).
+run_in() {
+    local d="$1"; shift
+    printf '\033[1;34m  >\033[0m (cd %q)' "$d"; printf ' %q' "$@"; echo
+    [ "$DRY" = 1 ] && return 0
+    (cd "$d" && "$@")
+}
+
+# repo: на хосте Ubuntu 24.04 есть Python 3.12, в Trusty — только 3.4,
+# а актуальный launcher требует >= 3.6. Поэтому repo ВСЕГДА хостовый.
+REPO_BIN="repo"
+ensure_repo() {
+    if command -v repo >/dev/null 2>&1; then
+        REPO_BIN="$(command -v repo)"
+        return 0
+    fi
+    local p="$HERE/.cache/bin/repo"
+    if [ -x "$p" ]; then REPO_BIN="$p"; return 0; fi
+    if [ "$DRY" = 1 ]; then REPO_BIN="repo"; return 0; fi
+    note "установка repo launcher в .cache/bin (или sudo apt install repo)"
+    run mkdir -p "$HERE/.cache/bin"
+    run curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$p"
+    run chmod +x "$p"
+    REPO_BIN="$p"
+}
+
+# Git-личность без изменения глобального ~/.gitconfig пользователя.
+GIT_ID=(env GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name
+        GIT_CONFIG_VALUE_0="KitKat Builder"
+        GIT_CONFIG_KEY_1=user.email GIT_CONFIG_VALUE_1=builder@localhost)
+
+# Общие docker-маунты, вычисляются после загрузки build.conf.
+declare -a MOUNTS=()
+
 # Запуск shell-скрипта внутри сборочного контейнера. Общие volume'ы и
 # переменные передаются явно, чтобы скрипт не зависел от shell-кавычек.
 dsh() {
@@ -75,9 +118,9 @@ dsh() {
         -e KK_AOSP_MANIFEST="$KK_AOSP_MANIFEST" \
         -e KK_PATCHROM_BRANCH="$KK_PATCHROM_BRANCH" \
         -e KK_PATCHROM_MANIFEST="$KK_PATCHROM_MANIFEST" \
-        -v "$KK_AOSP_VOLUME:/srv/aosp" \
-        -v "$KK_CCACHE_VOLUME:/srv/ccache" \
-        -v "$HERE:/w" \
+        -e KK_CCACHE_SIZE="$KK_CCACHE_SIZE" \
+        -e KK_PATCHROM_CONTAINER="$PATCHROM_IN_CONTAINER" \
+        "${MOUNTS[@]}" \
         "$KK_DOCKER_IMAGE" bash -euc "$script"
 }
 
@@ -114,6 +157,21 @@ fi
 if [ "$JOBS_CLI" = 0 ] && [ -n "${KK_JOBS:-}" ]; then
     JOBS="$KK_JOBS"
 fi
+
+# bind-mount (по умолчанию) или docker volume (если KK_*_DIR пуст).
+if [ -n "$KK_AOSP_DIR" ]; then MOUNTS+=(-v "$KK_AOSP_DIR:/srv/aosp")
+else MOUNTS+=(-v "$KK_AOSP_VOLUME:/srv/aosp"); fi
+if [ -n "$KK_CCACHE_DIR" ]; then MOUNTS+=(-v "$KK_CCACHE_DIR:/srv/ccache")
+else MOUNTS+=(-v "$KK_CCACHE_VOLUME:/srv/ccache"); fi
+MOUNTS+=(-v "$HERE:/w")
+AOSP_TREE="${KK_AOSP_DIR:-/srv/aosp}"   # для команд на хосте
+# Путь к patchrom внутри контейнера (по умолчанию уже смонтирован как /w).
+PATCHROM_IN_CONTAINER="/w/out/patchrom"
+case "$KK_PATCHROM_DIR" in
+    "$HERE"/*) PATCHROM_IN_CONTAINER="/w/${KK_PATCHROM_DIR#"$HERE"/}" ;;
+    *) MOUNTS+=(-v "$KK_PATCHROM_DIR:/srv/patchrom")
+       PATCHROM_IN_CONTAINER="/srv/patchrom" ;;
+esac
 
 valid_stage() {
     local s
@@ -164,8 +222,26 @@ stage_check() {
     if [ "$DRY" = 0 ]; then
         docker info >/dev/null 2>&1 || die "docker daemon не запущен (или нет прав): docker info"
     fi
-    echo "    хост: $(uname -srm), потоков: $JOBS, образ: $KK_DOCKER_IMAGE"
+    local os="?"; [ -f /etc/os-release ] && os="$(. /etc/os-release; echo "$PRETTY_NAME")"
+    echo "    хост: $os ($(uname -srm)), потоков: $JOBS, образ: $KK_DOCKER_IMAGE"
     echo "    AOSP: $KK_AOSP_BRANCH, patchrom: $KK_PATCHROM_BRANCH"
+    echo "    дерево AOSP: $AOSP_TREE · ccache: $KK_CCACHE_SIZE (лимит)"
+    local free_g=0 ram_g=0
+    free_g="$(df -BG --output=avail "$HERE" 2>/dev/null | tail -1 | tr -dc '0-9')"
+    if [ -r /proc/meminfo ]; then
+        ram_g=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 ))
+    fi
+    echo "    диск (свободно): ${free_g:-?} ГБ · ОЗУ: ${ram_g:-?} ГБ"
+    if [ "${free_g:-999}" -lt 90 ] && [ "$DRY" = 0 ]; then
+        warn "мало места: для полного цикла желательно >= 120 ГБ (см. docs/HOST-REQUIREMENTS.md)"
+    fi
+    if [ "${ram_g:-99}" -lt 8 ] && [ "$DRY" = 0 ]; then
+        warn "ОЗУ < 8 ГБ: уменьшите -j (примерно 1-1.5 ГБ на поток)"
+    fi
+    if [ "$DRY" = 0 ] && ! command -v repo >/dev/null 2>&1 && \
+       [ ! -x "$HERE/.cache/bin/repo" ]; then
+        warn "repo не установлен: sudo apt install repo (или ensure_repo скачает launcher)"
+    fi
     # НУЖНО с телефона (см. BLOBS.md). Для dry-run и CI это не ошибка.
     if [ ! -f "$KK_KERNEL" ]; then
         warn "нет стокового ядра $KK_KERNEL"
@@ -244,30 +320,33 @@ stage_probe() {
 
 stage_env() {
     CURRENT_STAGE=env
-    note "docker-образ и volume'ы"
+    note "docker-образ и каталоги деревьев"
     run docker build -t "$KK_DOCKER_IMAGE" -f "$HERE/docker/Dockerfile.build" "$HERE/docker"
-    run docker volume create "$KK_AOSP_VOLUME"
-    run docker volume create "$KK_CCACHE_VOLUME"
+    if [ -n "$KK_AOSP_DIR" ]; then run mkdir -p "$KK_AOSP_DIR"
+    else run docker volume create "$KK_AOSP_VOLUME"; fi
+    if [ -n "$KK_CCACHE_DIR" ]; then run mkdir -p "$KK_CCACHE_DIR"
+    else run docker volume create "$KK_CCACHE_VOLUME"; fi
+    run mkdir -p "$KK_PATCHROM_DIR"
 }
 
 stage_aosp() {
     CURRENT_STAGE=aosp
     note "repo init/sync AOSP $KK_AOSP_BRANCH + патчи + make"
-    dsh "синхронизация AOSP в volume $KK_AOSP_VOLUME" '
-set -e
-git config --global user.name "KitKat Builder"
-git config --global user.email "builder@localhost"
-cd /srv/aosp
-if [ ! -d .repo ]; then
-    repo init -u "$KK_AOSP_MANIFEST" -b "$KK_AOSP_BRANCH" --depth=1
-fi
-repo sync -c -j"$KK_JOBS" --no-tags --no-clone-bundle
-echo "AOSP tree ready: $(ls -d .repo/manifests >/dev/null && echo yes)"
-'
+    ensure_repo
+    [ -n "$KK_AOSP_DIR" ] || die "для хостового repo нужен KK_AOSP_DIR (bind mount)"
+    if [ "$DRY" = 1 ]; then
+        run_in "$KK_AOSP_DIR" "${GIT_ID[@]}" "$REPO_BIN" init -u "$KK_AOSP_MANIFEST" \
+            -b "$KK_AOSP_BRANCH" --depth=1
+    elif [ ! -d "$KK_AOSP_DIR/.repo" ]; then
+        run_in "$KK_AOSP_DIR" "${GIT_ID[@]}" "$REPO_BIN" init -u "$KK_AOSP_MANIFEST" \
+            -b "$KK_AOSP_BRANCH" --depth=1
+    fi
+    run_in "$KK_AOSP_DIR" "${GIT_ID[@]}" "$REPO_BIN" sync -c -j"$JOBS" \
+        --no-tags --no-clone-bundle
     # kk.sh: синхронизирует device tree, применяет 18 патчей один раз, lunch,
     # затем make. bootimage нужен, чтобы появился out/target/product/*/root.
-    run env KK_DOCKER_IMAGE="$KK_DOCKER_IMAGE" KK_AOSP_VOLUME="$KK_AOSP_VOLUME" \
-        KK_CCACHE_VOLUME="$KK_CCACHE_VOLUME" \
+    run env KK_DOCKER_IMAGE="$KK_DOCKER_IMAGE" KK_AOSP_DIR="$KK_AOSP_DIR" \
+        KK_CCACHE_DIR="$KK_CCACHE_DIR" KK_CCACHE_SIZE="$KK_CCACHE_SIZE" \
         "$HERE/kk.sh" "make -j$JOBS systemimage bootimage"
 }
 
@@ -286,7 +365,7 @@ stage_native() {
 
 stage_boot() {
     CURRENT_STAGE=boot
-    note "экспорт root/system из AOSP volume и сборка boot.img"
+    note "экспорт root/system из дерева AOSP и сборка boot.img"
     dsh "копирование /root и /system на хост" '
 set -e
 O=/srv/aosp/out/target/product/davinci
@@ -314,17 +393,20 @@ stage_miui() {
             die "сначала стадия boot (экспорт AOSP /system)"
     fi
     run env KK_AOSP_OUT="$HERE/out/aosp/target/product/davinci" "$HERE/tools/mksystem.sh"
+    ensure_repo
+    run mkdir -p "$KK_PATCHROM_DIR" "$HERE/out/miui"
+    if [ "$DRY" = 1 ]; then
+        run_in "$KK_PATCHROM_DIR" "${GIT_ID[@]}" "$REPO_BIN" init \
+            -u "$KK_PATCHROM_MANIFEST" -b "$KK_PATCHROM_BRANCH"
+    elif [ ! -d "$KK_PATCHROM_DIR/.repo" ]; then
+        run_in "$KK_PATCHROM_DIR" "${GIT_ID[@]}" "$REPO_BIN" init \
+            -u "$KK_PATCHROM_MANIFEST" -b "$KK_PATCHROM_BRANCH"
+    fi
+    run_in "$KK_PATCHROM_DIR" "${GIT_ID[@]}" "$REPO_BIN" sync -c -j"$JOBS" --no-tags
     dsh "MiCode patchrom $KK_PATCHROM_BRANCH: workspace → firstpatch → fullota" '
 set -e
-git config --global user.name "KitKat Builder"
-git config --global user.email "builder@localhost"
-P=/w/out/patchrom
-mkdir -p "$P" /w/out/miui
+P="$KK_PATCHROM_CONTAINER"
 cd "$P"
-if [ ! -d .repo ]; then
-    repo init -u "$KK_PATCHROM_MANIFEST" -b "$KK_PATCHROM_BRANCH"
-fi
-repo sync -c -j"$KK_JOBS" --no-tags
 . build/envsetup.sh
 mkdir -p davinci
 cp /w/patchrom/davinci/makefile /w/patchrom/davinci/customize_zip.sh davinci/

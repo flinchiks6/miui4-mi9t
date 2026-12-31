@@ -95,8 +95,10 @@ read-only `dm-linear` устройства (в KitKat нет `dmsetup`).
 package`, `--dry-run`, `--only`, `--from`, `--skip`, `--status`, `build.conf`).
 
 ### P1 — Сборочная среда и AOSP 4.4.4 ⬜
-`docker/Dockerfile.build` (Ubuntu 14.04 amd64, OpenJDK 6, 32-битные libs),
-`repo init -u https://android.googlesource.com/platform/manifest -b android-4.4.4_r2`,
+`docker/Dockerfile.build` (Ubuntu 14.04 amd64, OpenJDK 6, 32-битные libs,
+old-releases-зеркало, т.к. Trusty EOL), `repo` на хосте Ubuntu 24.04
+(Python 3.12; в Trusty только 3.4) → дерево в bind mount `KK_AOSP_DIR`,
+`repo init -u https://android.googlesource.com/platform/manifest -b android-4.4.4_r2 --depth=1`,
 `kk.sh` синхронизирует `device/xiaomi/davinci/` и применяет патчи (идентификатор
 проекта в первой строке `# project: ...`), `lunch full_davinci-eng`,
 `make systemimage bootimage` (`bootimage` нужен, чтобы появился `root/`).

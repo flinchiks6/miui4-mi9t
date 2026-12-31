@@ -3,10 +3,17 @@
 # build.conf в .gitignore — туда можно класть локальные пути без риска для git.
 # Переменные окружения имеют приоритет, если заданы до запуска build.sh.
 
-# Сборочный контейнер и docker volume'ы
+# Сборочный контейнер. На Ubuntu 24.04 деревья живут на хосте (bind mount),
+# т.к. хостовый Python 3.12 нужен для repo; контейнер только компилирует.
 # KK_DOCKER_IMAGE=kk-build
+# KK_AOSP_DIR=$HOME/miui4-mi9t/.cache/aosp     # вынести на большой диск при нехватке места
+# KK_CCACHE_DIR=$HOME/miui4-mi9t/.cache/ccache
+# KK_PATCHROM_DIR=$HOME/miui4-mi9t/out/patchrom
+# Пустые KK_AOSP_DIR / KK_CCACHE_DIR включают старый режим docker volume:
 # KK_AOSP_VOLUME=aosp-kk
 # KK_CCACHE_VOLUME=ccache-kk
+# Лимит ccache (важно при 95 ГБ диска; по умолчанию 10G)
+# KK_CCACHE_SIZE=5G
 
 # Деревья
 # KK_AOSP_BRANCH=android-4.4.4_r2
