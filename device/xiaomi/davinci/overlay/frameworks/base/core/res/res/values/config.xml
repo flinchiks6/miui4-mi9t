@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Minimal framework overlay for the KitKat bring-up on davinci.
+     Filled in during P3/P6 (backlight, wifi, telephony, storage). -->
+<resources>
+    <!-- 1080x2340 AMOLED, no hardware nav keys on the KitKat framebuffer. -->
+    <bool name="config_showNavigationBar">true</bool>
+</resources>

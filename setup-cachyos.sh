@@ -1,0 +1,116 @@
+#!/bin/bash
+# setup-cachyos.sh — подготовка CachyOS (Arch-база) к ./build.sh.
+#
+#   ./setup-cachyos.sh --check    # только показать, чего не хватает
+#   ./setup-cachyos.sh            # поставить пакеты, поднять docker, снять CoW
+#   ./setup-cachyos.sh -y         # без подтверждений pacman
+#
+# Ставит: docker docker-buildx git curl python zip gzip unzip repo
+#         android-tools android-udev; включает docker.service; добавляет
+# пользователя в группу docker; для btrfs отключает CoW на .cache/aosp и
+# .cache/ccache (иначе дерево AOSP на 30+ ГБ раздувается от рефлинков).
+# НЕ запускает сборку и НЕ трогает телефон.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CHECK=0; NOCONFIRM=()
+for a in "$@"; do
+    case "$a" in
+        --check) CHECK=1 ;;
+        -y|--yes) NOCONFIRM=(--noconfirm) ;;
+        -h|--help) awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"; exit 0 ;;
+        *) echo "неизвестный аргумент: $a" >&2; exit 2 ;;
+    esac
+done
+
+# ---- только Arch-подобные системы -------------------------------------------
+ID=""; ID_LIKE=""; PRETTY="?"
+OS_RELEASE="${KK_OS_RELEASE:-/etc/os-release}"   # переопределить для тестов/CI
+if [ -f "$OS_RELEASE" ]; then
+    # shellcheck disable=SC1090
+    . "$OS_RELEASE"
+    ID="${ID:-}"; ID_LIKE="${ID_LIKE:-}"; PRETTY="${PRETTY_NAME:-?}"
+fi
+case " $ID $ID_LIKE " in
+    *" cachyos "*|*" arch "*|*" archlinux "*) ;;
+    *)
+        echo "Это $PRETTY, не Arch/CachyOS — для Ubuntu см. docs/HOST-REQUIREMENTS.md."
+        exit 0 ;;
+esac
+command -v pacman >/dev/null 2>&1 || { echo "нет pacman" >&2; exit 1; }
+echo "Хост: $PRETTY (Arch-база)"
+
+SUDO=()
+[ "$(id -u)" -eq 0 ] || SUDO=(sudo)
+
+# Команда -> пакет Arch. python3 предоставляется пакетом `python`.
+declare -A PKG_OF=(
+    [docker]=docker [git]=git [curl]=curl [python3]=python
+    [zip]=zip [gzip]=gzip [unzip]=unzip [repo]=repo
+    [adb]=android-tools [fastboot]=android-tools
+)
+missing_cmds=(); need=()
+for c in docker git curl python3 zip gzip unzip repo adb fastboot; do
+    if ! command -v "$c" >/dev/null 2>&1; then
+        missing_cmds+=("$c")
+        p="${PKG_OF[$c]}"
+        case " ${need[*]} " in *" $p "*) ;; *) need+=("$p") ;; esac
+    fi
+done
+# udev-правила для Mi 9T в adb/fastboot (пакет без отдельной команды).
+if ! pacman -Q android-udev >/dev/null 2>&1; then need+=(android-udev); fi
+# Buildx нужен для --platform=linux/amd64 на не-amd64 хосте и для BuildKit.
+if ! pacman -Q docker-buildx >/dev/null 2>&1; then need+=(docker-buildx); fi
+
+if [ ${#missing_cmds[@]} -gt 0 ]; then
+    echo "Не хватает команд: ${missing_cmds[*]}"
+    echo "Пакеты к установке: ${need[*]}"
+else
+    echo "Все команды на месте; пакеты к установке: ${need[*]:-нет}"
+fi
+
+if [ "$CHECK" = 1 ]; then
+    echo "Режим --check: ничего не меняю."
+    echo "Дальше: ./setup-cachyos.sh && ./build.sh --dry-run"
+    exit 0
+fi
+
+# ---- пакеты -----------------------------------------------------------------
+if [ ${#need[@]} -gt 0 ]; then
+    # На Arch только полное обновление: частичные апгрейды не поддерживаются.
+    "${SUDO[@]}" pacman -Syu --needed "${NOCONFIRM[@]}" "${need[@]}"
+fi
+
+# ---- docker daemon ----------------------------------------------------------
+if ! systemctl is-active --quiet docker.service; then
+    "${SUDO[@]}" systemctl enable --now docker.service
+fi
+if ! id -nG | tr ' ' '\n' | grep -qx docker; then
+    "${SUDO[@]}" usermod -aG docker "$USER"
+    echo "Добавлен в группу docker: перелогиньтесь (или newgrp docker)."
+fi
+if ! docker info >/dev/null 2>&1; then
+    echo "ВНИМАНИЕ: docker info не проходит без sudo — перелогиньтесь, затем ./build.sh" >&2
+else
+    echo "docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo ok)"
+fi
+
+# ---- btrfs CoW --------------------------------------------------------------
+mkdir -p "$HERE/.cache/aosp" "$HERE/.cache/ccache"
+FS="$(stat -f -c %T "$HERE/.cache" 2>/dev/null || echo '?')"
+echo "ФС: $FS"
+if [ "$FS" = "btrfs" ] && command -v chattr >/dev/null 2>&1; then
+    # +C действует только на пустые каталоги; не ошибка, если дерево уже есть.
+    for d in "$HERE/.cache/aosp" "$HERE/.cache/ccache"; do
+        chattr +C "$d" 2>/dev/null || true
+    done
+    echo "CoW отключён для .cache/aosp и .cache/ccache (btrfs)"
+elif [ "$FS" = "btrfs" ]; then
+    echo "Поставьте e2fsprogs/chattr и выполните chattr +C на .cache/aosp, .cache/ccache"
+fi
+
+echo
+echo "Готово. Дальше:"
+echo "  cp build.conf.example build.conf      # KK_NDK_DIR, KK_CCACHE_SIZE и т.д."
+echo "  ./build.sh --dry-run && ./build.sh    # или ./build.sh --install-ndk"
+echo "Подробности: docs/CACHYOS.md"

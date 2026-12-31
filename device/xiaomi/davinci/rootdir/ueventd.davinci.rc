@@ -1,0 +1,13 @@
+# Permissions for the stock 4.14 kernel's device nodes (KitKat ueventd).
+/dev/dri/*                0666   system     graphics
+/dev/binderfs/*           0666   root       root
+/dev/kmsg                 0622   root       root
+# Adreno 618: KGSL and ION (davinci uses ION, not dma-buf heaps)
+/dev/kgsl-3d0             0666   system     system
+/dev/ion                  0666   system     graphics
+# Touch (Goodix GT9886 / xiaomi_touch) and input
+/dev/input/*              0660   root       input
+/dev/wlan                 0660   system     system
+# Bluetooth UART (QCA HSP) and its power switch
+/dev/ttyHS0               0660   bluetooth  bluetooth
+/dev/btpower              0660   bluetooth  bluetooth
