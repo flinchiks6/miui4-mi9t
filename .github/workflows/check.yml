@@ -1,0 +1,40 @@
+name: check
+
+on: [push, pull_request]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax
+        run: |
+          for f in kk.sh tools/*.sh device/xiaomi/davinci/native/*.sh patchrom/davinci/*.sh; do
+            bash -n "$f" || exit 1
+          done
+      - name: Python syntax
+        run: python3 -m py_compile tools/*.py tools/gki/*.py
+      - name: C syntax (host-side check of the shims)
+        run: |
+          for f in device/xiaomi/davinci/shim/*.c; do
+            gcc -fsyntax-only -Wall -Wno-unused-result "$f" || exit 1
+          done
+      - name: boot image packer smoke test
+        run: |
+          mkdir -p stock/boot out/boot/ramdisk/sbin out/boot/native
+          printf KERNEL > stock/boot/kernel
+          printf 'import /init.environ.rc\n' > out/boot/ramdisk/init.rc
+          printf INITKK > out/boot/ramdisk/init.kk
+          for t in kkshim kkdm kkchroot kklogd; do
+            gcc -O2 -static -o out/boot/native/$t device/xiaomi/davinci/shim/$t.c
+          done
+          ./tools/mkboot.sh
+          python3 - <<'PY'
+          import struct
+          b = open('out/boot/kk-davinci.img', 'rb').read(64)
+          f = struct.unpack_from('<8s10I', b)
+          assert f[0] == b'ANDROID!'
+          assert f[8] == 4096 and f[9] == 1, "expected v1 header, 4096-byte pages"
+          assert f[4] == 0x01000000, "expected davinci ramdisk offset"
+          print('boot.img header v1 OK')
+          PY
