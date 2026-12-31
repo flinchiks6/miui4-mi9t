@@ -264,6 +264,11 @@ stage_check() {
     if [ "$fs" = "btrfs" ]; then
         echo "      btrfs: ./setup-cachyos.sh отключит CoW на .cache/aosp и .cache/ccache"
     fi
+    if [ "$(host_family)" = "arch" ] && command -v pacman >/dev/null 2>&1; then
+        local pending=0; pending="$(pacman -Qu 2>/dev/null | wc -l)"
+        echo "      pacman: $pending пакет(ов) ждут обновления — build.sh их не трогает"
+        echo "      (не запускайте -Sy/-Syu; см. docs/CACHYOS.md)"
+    fi
     if [ "${free_g:-999}" -lt 90 ] && [ "$DRY" = 0 ]; then
         warn "мало места: для полного цикла желательно >= 120 ГБ (см. docs/HOST-REQUIREMENTS.md)"
     fi

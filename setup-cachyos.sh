@@ -1,22 +1,28 @@
 #!/bin/bash
 # setup-cachyos.sh — подготовка CachyOS (Arch-база) к ./build.sh.
 #
-#   ./setup-cachyos.sh --check    # только показать, чего не хватает
-#   ./setup-cachyos.sh            # поставить пакеты, поднять docker, снять CoW
+#   ./setup-cachyos.sh --check    # показать, что будет поставлено, без изменений
+#   ./setup-cachyos.sh            # поставить ТОЛЬКО недостающие пакеты (без -Syu)
 #   ./setup-cachyos.sh -y         # без подтверждений pacman
+#   ./setup-cachyos.sh --full-upgrade  # явный pacman -Syu (обновит все 1003 пакета)
+#   ./setup-cachyos.sh --sync-db       # pacman -Sy (риск partial upgrade, не рекомендуем)
 #
 # Ставит: docker docker-buildx git curl python zip gzip unzip repo
 #         android-tools android-udev; включает docker.service; добавляет
 # пользователя в группу docker; для btrfs отключает CoW на .cache/aosp и
 # .cache/ccache (иначе дерево AOSP на 30+ ГБ раздувается от рефлинков).
+# По умолчанию `pacman -S --needed`: БЕЗ обновления базы (-y) и БЕЗ апгрейда
+# системы (-u), т.е. 1003 ожидающих обновления пакета не трогаются.
 # НЕ запускает сборку и НЕ трогает телефон.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CHECK=0; NOCONFIRM=()
+CHECK=0; NOCONFIRM=(); MODE=install
 for a in "$@"; do
     case "$a" in
-        --check) CHECK=1 ;;
+        --check|--plan|--dry-run) CHECK=1 ;;
+        --full-upgrade|-u) MODE=full ;;
+        --sync-db) MODE=sync ;;
         -y|--yes) NOCONFIRM=(--noconfirm) ;;
         -h|--help) awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"; exit 0 ;;
         *) echo "неизвестный аргумент: $a" >&2; exit 2 ;;
@@ -70,6 +76,15 @@ else
 fi
 
 if [ "$CHECK" = 1 ]; then
+    if [ ${#need[@]} -gt 0 ]; then
+        echo "Что поставил бы pacman (только цели, без установки):"
+        pacman -S --needed --print-format '  %n %v' "${need[@]}" 2>/dev/null || true
+    fi
+    # Qu по ЛОКАЛЬНОЙ базе, без -Sy: безопасно, ничего не синхронизирует.
+    pending="$(pacman -Qu 2>/dev/null | wc -l)"
+    echo "Ожидают обновления в системе: $pending пакет(ов) — НЕ трогаем."
+    echo "ВАЖНО: не запускайте pacman -Sy / -Syu перед установкой: после -Sy"
+    echo "       локальная БД станет новой и pacman -S потянет новые библиотеки."
     echo "Режим --check: ничего не меняю."
     echo "Дальше: ./setup-cachyos.sh && ./build.sh --dry-run"
     exit 0
@@ -77,8 +92,31 @@ fi
 
 # ---- пакеты -----------------------------------------------------------------
 if [ ${#need[@]} -gt 0 ]; then
-    # На Arch только полное обновление: частичные апгрейды не поддерживаются.
-    "${SUDO[@]}" pacman -Syu --needed "${NOCONFIRM[@]}" "${need[@]}"
+    case "$MODE" in
+        full)
+            echo "ВНИМАНИЕ: полное обновление системы (pacman -Syu), все ожидающие пакеты будут обновлены."
+            CMD=(pacman -Syu --needed) ;;
+        sync)
+            echo "ВНИМАНИЕ: pacman -Sy без -u = partial upgrade (официально не поддерживается)." >&2
+            echo "Новые версии пакетов могут потребовать новые библиотеки и сломать систему." >&2
+            CMD=(pacman -Sy --needed) ;;
+        *)
+            # Без -y и -u: берём версии из ЛОКАЛЬНОЙ базы, соответствующей
+            # установленной системе. Пока не запускали -Sy, это безопасно.
+            CMD=(pacman -S --needed) ;;
+    esac
+    echo "Устанавливаю только: ${need[*]}"
+    if ! "${SUDO[@]}" "${CMD[@]}" "${NOCONFIRM[@]}" "${need[@]}"; then
+        echo "pacman завершился с ошибкой. Если это 404 (устаревшая локальная БД):" >&2
+        echo "  1) добавьте archive-зеркало в КОНЕЦ /etc/pacman.d/mirrorlist:" >&2
+        echo "     Server = https://archive.archlinux.org/.all" >&2
+        echo "     (для репозитория cachyos: https://archive.cachyos.org/archive/cachyos/)" >&2
+        echo "     и повторите ./setup-cachyos.sh — обновления системы не будет;" >&2
+        echo "  2) либо ./setup-cachyos.sh --sync-db (риск partial upgrade);" >&2
+        echo "  3) либо ./setup-cachyos.sh --full-upgrade (официальный путь, но 1003 пакета)." >&2
+        echo "Подробности: docs/CACHYOS.md, раздел «Без обновления всех пакетов»." >&2
+        exit 1
+    fi
 fi
 
 # ---- docker daemon ----------------------------------------------------------

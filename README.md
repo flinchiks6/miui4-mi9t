@@ -69,8 +69,11 @@ cp build.conf.example build.conf        # опционально: NDK, ядро,
 ./build.sh --status                     # что уже собрано
 ```
 
-**Хост: Ubuntu 24.04 и CachyOS/Arch.** На CachyOS сначала `./setup-cachyos.sh`
-(пакеты, `docker.service`, снятие CoW на btrfs), дальше тот же `./build.sh`;
+**Хост: Ubuntu 24.04 и CachyOS/Arch.** На CachyOS сначала
+`./setup-cachyos.sh --check`, затем `./setup-cachyos.sh` — он ставит **только
+недостающие** пакеты через `pacman -S --needed`, **не обновляя** остальные
+(1003 в очереди не трогаются), поднимает `docker.service`, снимает CoW на btrfs.
+Для полного обновления есть явный `--full-upgrade`. Дальше тот же `./build.sh`;
 подробности в [CACHYOS.md](docs/CACHYOS.md).
 
 **Ubuntu 24.04 подходит**: `repo` работает на хосте (Python 3.12), а контейнер

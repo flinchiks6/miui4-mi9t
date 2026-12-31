@@ -6,7 +6,7 @@
 
 ```bash
 ./setup-cachyos.sh --check       # что не хватает, без изменений
-./setup-cachyos.sh               # поставить и настроить
+./setup-cachyos.sh               # поставить ТОЛЬКО недостающее, без -Syu
 cp build.conf.example build.conf # KK_NDK_DIR и т.д. (необязательно)
 ./build.sh --dry-run
 ./build.sh                       # или ./build.sh --install-ndk
@@ -19,10 +19,10 @@ cp build.conf.example build.conf # KK_NDK_DIR и т.д. (необязатель�
 
 1. Проверяет `ID`/`ID_LIKE` из `/etc/os-release` (`cachyos`, `arch`, `archlinux`);
    на Ubuntu/Debian просто печатает отсылку к HOST-REQUIREMENTS.md и выходит.
-2. Сопоставляет команды с пакетами Arch и ставит недостающие через
-   `pacman -Syu --needed` (на rolling-релизе только полное обновление):
-   `docker docker-buildx git curl python zip gzip unzip repo android-tools android-udev`.
-   Флаг `-y` добавляет `--noconfirm`.
+2. Сопоставляет команды с пакетами Arch и ставит **только недостающие** через
+   `pacman -S --needed` (без `-y`, без `-u`): `docker docker-buildx git curl
+   python zip gzip unzip repo android-tools android-udev`. Системные обновления
+   не трогаются, см. раздел ниже. Флаг `-y` добавляет `--noconfirm`.
 3. `systemctl enable --now docker.service`, добавляет пользователя в группу
    `docker` (нужен перелогин или `newgrp docker`), проверяет `docker info`.
 4. На btrfs снимает CoW (`chattr +C`) с `.cache/aosp` и `.cache/ccache`.
@@ -34,19 +34,65 @@ cp build.conf.example build.conf # KK_NDK_DIR и т.д. (необязатель�
 То же руками:
 
 ```bash
-sudo pacman -Syu docker docker-buildx git curl python zip gzip unzip \
+sudo pacman -S --needed docker docker-buildx git curl python zip gzip unzip \
                  repo android-tools android-udev
 sudo systemctl enable --now docker.service
 sudo usermod -aG docker "$USER"    # перелогиниться
 docker info
 ```
 
+## Без обновления всех пакетов (1003 в очереди)
+
+По умолчанию скрипт **не обновляет систему**: `pacman -S --needed` без `-y` и `-u`.
+Пока вы не запускали `pacman -Sy` / `-Syu`, локальная БД в
+`/var/lib/pacman/sync` соответствует установленной системе, и pacman ставит
+версии пакетов, собранные под ваши текущие библиотеки. Это не partial upgrade:
+1003 ожидающих обновления пакета остаются нетронутыми. Сначала посмотрите план:
+
+```bash
+./setup-cachyos.sh --check      # --plan / --dry-run — то же
+```
+
+`--check` показывает список пакетов к установке, цели транзакции через
+`pacman -S --needed --print-format` и число ожидающих обновлений (`pacman -Qu`
+по локальной БД, без синхронизации), ничего не меняя. Затем `./setup-cachyos.sh`.
+
+**Главное табу:** не запускайте `pacman -Sy`, `-Syu` (даже с отменой) или
+`cachyos-rate-mirrors` перед установкой. После обновления БД `pacman -S` возьмёт
+новейшие `docker`/`repo`/etc., которые потянут новые `glibc`/`systemd`/soname
+зависимости — это и есть тот самый unsupported partial upgrade, который ломает
+систему (подтверждение: [ArchWiki pacman](https://wiki.archlinux.org/title/Pacman),
+[обсуждение CachyOS](https://discuss.cachyos.org/t/is-it-possible-to-reduce-the-update-frequency-in-cos/26527)).
+
+Если `pacman -S` упал с **404**: зеркала уже выкинули старые версии, а локальная
+БД на них ссылается. Три выхода, в порядке предпочтения:
+
+1. **Archive-зеркало без апгрейда** — добавьте в КОНЕЦ `/etc/pacman.d/mirrorlist`
+   (или в `Server` для нужного репозитория в `/etc/pacman.conf`, чтобы не менять
+   обычные зеркала):
+   ```
+   Server = https://archive.archlinux.org/.all
+   ```
+   Для пакетов из репозитория `cachyos` старые файлы лежат на
+   `https://archive.cachyos.org/archive/cachyos/`. После этого повторите
+   `./setup-cachyos.sh` — система обновлена не будет.
+2. `./setup-cachyos.sh --sync-db` → `pacman -Sy --needed`, с явным предупреждением.
+   Риск partial upgrade, особенно при 1003 ожидающих пакетах; не рекомендуем.
+3. `./setup-cachyos.sh --full-upgrade` → `pacman -Syu --needed`: официальный путь,
+   который рекомендует [CachyOS FAQ](https://wiki.cachyos.org/cachyos_basic/faq/)
+   для ошибки 404, но обновит все 1003 пакета (и, возможно, потребует разбора
+   `.pacnew`).
+
+Чтобы смотреть очередь обновлений безопасно (без изменения sync-БД): `checkupdates`
+из `pacman-contrib`. И чем меньше в `need` (большинство утилит на CachyOS обычно
+уже стоит), тем меньше шансов упереться в 404.
+
 ## Почему это работает именно на CachyOS
 
 | Особенность | Что учтено |
 |---|---|
 | Arch rolling, Python 3.13/3.14 | `repo` из `extra` (на декабрь 2026 — 2.67-1, зависит от `git` и `python`), требует Python ≥ 3.6 → работает на хосте. Внутри Trusty только 3.4, поэтому `repo` никогда не запускается в контейнере |
-| `pacman`, нет `apt` | `setup-cachyos.sh`; подсказки `build.sh --only check` теперь тоже пишут `pacman -S repo` / `./setup-cachyos.sh` вместо `apt` |
+| `pacman`, нет `apt`, 1003 пакета в очереди | `setup-cachyos.sh` ставит только недостающее через `pacman -S --needed`; подсказки `build.sh --only check` теперь тоже пишут `pacman -S repo` / `./setup-cachyos.sh` вместо `apt` |
 | Docker из `extra`, демон не стартует сам | `systemctl enable --now docker.service` + группа `docker`; в `check` отдельная подсказка |
 | Ядро `linux-cachyos` (Bore/EEVDF, sched-ext) | контейнер использует ядро хоста, но userspace Trusty (glibc 2.19) от этого не зависит; обратная совместимость syscall'ов сохраняется |
 | glibc/LTO/Clang-оптимизированные пакеты хоста | компиляция идёт внутри образа `kk-build`; на хосте не нужны multilib, JDK 6, Python 2, 32-битные libs |
